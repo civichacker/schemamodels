@@ -3,6 +3,7 @@
 
 import importlib
 import json
+import time
 
 import pytest
 
@@ -787,3 +788,84 @@ def test_string_uri_template_level4_format_support(Factory):
     for invalid in invalid_level4_templates:
         with pytest.raises(exceptions.StringFormatViolation):
             UriTemplateLevel4Format(endpoint_template=invalid)
+
+
+@pytest.mark.string
+@pytest.mark.format
+@pytest.mark.uritemplate
+def test_string_uri_template_redos_resilience_and_unicode_boundaries(Factory):
+    schemadoc = """
+    {
+        "title": "uri-template-redos-and-unicode",
+        "description": "RFC 6570 URI Template linear-time resilience and Unicode boundary checks",
+        "type": "object",
+        "properties": {
+            "endpoint_template": {
+                "type": "string",
+                "format": "uri-template"
+            }
+        }
+    }
+    """
+    stringformat = json.loads(schemadoc)
+    sm = Factory()
+    sm.register(stringformat)
+
+    from schemamodels.dynamic import UriTemplateRedosAndUnicode
+
+    large_valid_expression = "{" + ",".join(f"v{i}:10" for i in range(5_000)) + "}"
+    large_valid_pct_literals = "https://example.com/" + ("%20" * 20_000)
+
+    adversarial_invalid_inputs = [
+        "{" + "a." * 25_000,
+        "{" + "a," * 25_000,
+        ("%20" * 25_000) + "%",
+        ("a" * 50_000) + " ",
+    ]
+
+    start = time.perf_counter()
+    assert (
+        UriTemplateRedosAndUnicode(
+            endpoint_template=large_valid_expression
+        ).endpoint_template
+        == large_valid_expression
+    )
+    assert (
+        UriTemplateRedosAndUnicode(
+            endpoint_template=large_valid_pct_literals
+        ).endpoint_template
+        == large_valid_pct_literals
+    )
+    for payload in adversarial_invalid_inputs:
+        with pytest.raises(exceptions.StringFormatViolation):
+            UriTemplateRedosAndUnicode(endpoint_template=payload)
+    elapsed = time.perf_counter() - start
+    assert elapsed < 1.0
+
+    valid_unicode_boundaries = [
+        "\u00a0",
+        "\ud7ff",
+        "\ue000",
+        "\ufdcf",
+        "\ufdf0",
+        "\uffef",
+        "\U000e1000",
+        "\U0010fffd",
+    ]
+    for ch in valid_unicode_boundaries:
+        tpl = f"https://example.com/{ch}/{{var}}"
+        assert (
+            UriTemplateRedosAndUnicode(endpoint_template=tpl).endpoint_template == tpl
+        )
+
+    invalid_unicode_boundaries = [
+        "\u009f",
+        "\ufdd0",
+        "\ufffe",
+        "\U0001fffe",
+        "\U000e0001",
+    ]
+    for ch in invalid_unicode_boundaries:
+        tpl = f"https://example.com/{ch}/{{var}}"
+        with pytest.raises(exceptions.StringFormatViolation):
+            UriTemplateRedosAndUnicode(endpoint_template=tpl)
