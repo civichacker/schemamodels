@@ -38,22 +38,132 @@ DURATION_PATTERN = re.compile(
     r"^P([0-9]+W|T([0-9]+H([0-9]+M([0-9]+S)?)?|[0-9]+M([0-9]+S)?|[0-9]+S)|([0-9]+D|[0-9]+M([0-9]+D)?|[0-9]+Y([0-9]+M([0-9]+D)?)?)(T([0-9]+H([0-9]+M([0-9]+S)?)?|[0-9]+M([0-9]+S)?|[0-9]+S))?)$"
 )
 # https://www.rfc-editor.org/info/rfc6570/#section-2
-_URI_TEMPLATE_VARCHAR = r"(?:[A-Za-z0-9_]|%[0-9A-Fa-f]{2})"
-_URI_TEMPLATE_VARNAME = rf"{_URI_TEMPLATE_VARCHAR}+(?:\.{_URI_TEMPLATE_VARCHAR}+)*"
-_URI_TEMPLATE_VARSPEC = rf"{_URI_TEMPLATE_VARNAME}(?::[1-9][0-9]{{0,3}}|\*)?"
-URI_TEMPLATE_EXPRESSION_PATTERN = re.compile(
-    rf"\{{[+#./;?&]?{_URI_TEMPLATE_VARSPEC}(?:,{_URI_TEMPLATE_VARSPEC})*\}}"
+_URI_TEMPLATE_HEX_DIGITS = frozenset("0123456789ABCDEFabcdef")
+_URI_TEMPLATE_OPERATORS = frozenset("+#./;?&")
+_URI_TEMPLATE_VAR_CHARS = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_"
 )
-URI_TEMPLATE_LITERALS_PATTERN = re.compile(
-    r"(?:[\x21\x23-\x24\x26\x28-\x3b\x3d\x3f-\x5b\x5d\x5f\x61-\x7a\x7e"
-    r"\u00a0-\ud7ff\ue000-\uf8ff\uf900-\ufdcf\ufdf0-\uffef"
-    r"\U00010000-\U0001fffd\U00020000-\U0002fffd\U00030000-\U0003fffd"
-    r"\U00040000-\U0004fffd\U00050000-\U0005fffd\U00060000-\U0006fffd"
-    r"\U00070000-\U0007fffd\U00080000-\U0008fffd\U00090000-\U0009fffd"
-    r"\U000a0000-\U000afffd\U000b0000-\U000bfffd\U000c0000-\U000cfffd"
-    r"\U000d0000-\U000dfffd\U000e1000-\U000efffd\U000f0000-\U000ffffd"
-    r"\U00100000-\U0010fffd]|%[0-9A-Fa-f]{2})+"
+_URI_TEMPLATE_ASCII_LITERALS = frozenset(
+    chr(code)
+    for start, end in (
+        (0x21, 0x21),
+        (0x23, 0x24),
+        (0x26, 0x26),
+        (0x28, 0x3B),
+        (0x3D, 0x3D),
+        (0x3F, 0x5B),
+        (0x5D, 0x5D),
+        (0x5F, 0x5F),
+        (0x61, 0x7A),
+        (0x7E, 0x7E),
+    )
+    for code in range(start, end + 1)
 )
+
+
+def _consume_pct_encoded(value: str, pos: int, length: int) -> int:
+    if (
+        pos + 2 < length
+        and value[pos] == "%"
+        and value[pos + 1] in _URI_TEMPLATE_HEX_DIGITS
+        and value[pos + 2] in _URI_TEMPLATE_HEX_DIGITS
+    ):
+        return pos + 3
+    return -1
+
+
+def _is_uri_template_literal_char(ch: str) -> bool:
+    code = ord(ch)
+    if code < 0x80:
+        return ch in _URI_TEMPLATE_ASCII_LITERALS
+    if code <= 0xD7FF:
+        return code >= 0x00A0
+    if 0xE000 <= code <= 0xFDCF:
+        return True
+    if 0xFDF0 <= code <= 0xFFEF:
+        return True
+    if 0x10000 <= code <= 0x10FFFD:
+        if 0xE0000 <= code <= 0xE0FFF:
+            return False
+        return (code & 0xFFFF) <= 0xFFFD
+    return False
+
+
+def _consume_uri_template_literals(value: str, pos: int, length: int) -> int:
+    start = pos
+    while pos < length:
+        ch = value[pos]
+        if ch == "{":
+            break
+        if ch == "%":
+            pos = _consume_pct_encoded(value, pos, length)
+            if pos < 0:
+                return -1
+        elif _is_uri_template_literal_char(ch):
+            pos += 1
+        else:
+            return -1
+    return pos if pos > start else -1
+
+
+def _consume_uri_template_varname(value: str, pos: int, length: int) -> int:
+    while True:
+        segment_start = pos
+        while pos < length:
+            ch = value[pos]
+            if ch in _URI_TEMPLATE_VAR_CHARS:
+                pos += 1
+            elif ch == "%":
+                pos = _consume_pct_encoded(value, pos, length)
+                if pos < 0:
+                    return -1
+            else:
+                break
+        if pos == segment_start:
+            return -1
+        if pos < length and value[pos] == ".":
+            pos += 1
+        else:
+            return pos
+
+
+def _consume_uri_template_varspec(value: str, pos: int, length: int) -> int:
+    pos = _consume_uri_template_varname(value, pos, length)
+    if pos < 0 or pos >= length:
+        return pos
+    ch = value[pos]
+    if ch == "*":
+        return pos + 1
+    if ch == ":":
+        pos += 1
+        if pos >= length or not ("1" <= value[pos] <= "9"):
+            return -1
+        pos += 1
+        digits = 1
+        while digits < 4 and pos < length and ("0" <= value[pos] <= "9"):
+            pos += 1
+            digits += 1
+        return pos
+    return pos
+
+
+def _consume_uri_template_expression(value: str, pos: int, length: int) -> int:
+    if pos >= length or value[pos] != "{":
+        return -1
+    pos += 1
+    if pos < length and value[pos] in _URI_TEMPLATE_OPERATORS:
+        pos += 1
+    while True:
+        pos = _consume_uri_template_varspec(value, pos, length)
+        if pos < 0 or pos >= length:
+            return -1
+        ch = value[pos]
+        if ch == ",":
+            pos += 1
+        elif ch == "}":
+            return pos + 1
+        else:
+            return -1
 
 
 def is_valid_uri_template(value: object) -> bool:
@@ -63,12 +173,11 @@ def is_valid_uri_template(value: object) -> bool:
     length = len(value)
     while pos < length:
         if value[pos] == "{":
-            match = URI_TEMPLATE_EXPRESSION_PATTERN.match(value, pos)
+            pos = _consume_uri_template_expression(value, pos, length)
         else:
-            match = URI_TEMPLATE_LITERALS_PATTERN.match(value, pos)
-        if match is None:
+            pos = _consume_uri_template_literals(value, pos, length)
+        if pos < 0:
             return False
-        pos = match.end()
     return True
 
 
