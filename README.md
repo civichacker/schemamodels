@@ -145,7 +145,7 @@ Below is the current support status for the string `format` keywords defined in 
 | `iri` | 7.3.5 | Resource Identifiers | ✅ |
 | `iri-reference` | 7.3.5 | Resource Identifiers | ✅ |
 | `uuid` | 7.3.5 | Resource Identifiers | ✅ |
-| `uri-template` | 7.3.6 | URI Template | ❌ |
+| `uri-template` | 7.3.6 | URI Template | ✅ |
 | `json-pointer` | 7.3.7 | JSON Pointers | ❌ |
 | `relative-json-pointer` | 7.3.7 | JSON Pointers | ❌ |
 | `regex` | 7.3.8 | Regular Expressions | ❌ |
