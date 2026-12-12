@@ -103,6 +103,16 @@ def validate_subschema(subschema: dict | bool, value: Any) -> bool:  # noqa: C90
         and not (len(value) >= subschema["minLength"])
     ):
         return False
+    if "format" in subschema and isinstance(value, str):
+        from schemamodels import exceptions
+        from schemamodels.constants import STRING_FORMATS
+
+        fmt = subschema["format"]
+        if fmt in STRING_FORMATS:
+            try:
+                STRING_FORMATS[fmt](value)
+            except exceptions.StringFormatViolation:
+                return False
     if "enum" in subschema and not (value in subschema["enum"]):
         return False
     if "const" in subschema and not _json_equal(value, subschema["const"]):

@@ -1197,3 +1197,259 @@ def test_all_descriptors_comparisons():
     assert v2.NullDescriptor.COMPARISONS == {}
     assert v2.SpecialKeywordDescriptor.COMPARISONS == {}
     assert v2.JSONSchemaFieldDescriptor.COMPARISONS == {}
+
+
+@pytest.mark.v2
+@pytest.mark.descriptor
+def test_string_descriptor_format_and_guards():
+    from schemamodels import constants
+
+    FormatSchema = make_dataclass(
+        "FormatSchema",
+        [
+            (
+                "email",
+                bases.StringDescriptor,
+                bases.StringDescriptor(metadata={"format": "email"}),
+            ),
+            (
+                "custom",
+                bases.StringDescriptor,
+                bases.StringDescriptor(metadata={"format": "x-custom-unknown"}),
+            ),
+        ],
+    )
+
+    inst = FormatSchema(email="user@example.com", custom="anything-goes")
+    assert inst.email == "user@example.com"
+    assert inst.custom == "anything-goes"
+
+    with pytest.raises(e.StringFormatViolation):
+        FormatSchema(email="not-an-email", custom="anything-goes")
+
+    with pytest.raises(e.StringFormatViolation):
+        FormatSchema(email=b"user@example.com", custom="anything-goes")
+
+    with pytest.raises(e.StringFormatViolation):
+        FormatSchema(email="user@example.com", custom=b"raw-bytes")
+
+    assert constants.COMPARISONS["format"]("x-custom-unknown")("value") is True
+    with pytest.raises(e.StringFormatViolation):
+        constants.COMPARISONS["format"]("email")(b"user@example.com")
+
+
+@pytest.mark.v2
+@pytest.mark.descriptor
+def test_format_metadata_with_subschemas():
+    schema = {
+        "title": "v2-format-subschema-model",
+        "type": "object",
+        "properties": {
+            "all_email": {
+                "type": "string",
+                "format": "email",
+                "allOf": [{"minLength": 6}],
+            },
+            "any_contact": {
+                "anyOf": [
+                    {"type": "string", "format": "email"},
+                    {"type": "string", "format": "uri"},
+                ]
+            },
+            "any_top_format": {
+                "type": "string",
+                "format": "email",
+                "anyOf": [{"minLength": 10}, {"maxLength": 8}],
+            },
+            "one_uri": {
+                "type": "string",
+                "oneOf": [
+                    {"format": "uri", "minLength": 20},
+                    {"format": "email"},
+                ],
+            },
+            "not_email": {
+                "type": "string",
+                "not": {"format": "email"},
+            },
+        },
+        "required": [
+            "all_email",
+            "any_contact",
+            "any_top_format",
+            "one_uri",
+            "not_email",
+        ],
+    }
+
+    SchemaModelFactoryV2(schemas=[schema])
+    from schemamodels.dynamic import V2FormatSubschemaModel
+
+    valid = V2FormatSubschemaModel(
+        all_email="user@example.com",
+        any_contact="https://example.com/resource",
+        any_top_format="a@b.co",
+        one_uri="user@example.com",
+        not_email="plain-text",
+    )
+    assert valid.all_email == "user@example.com"
+    assert valid.any_contact == "https://example.com/resource"
+    assert valid.any_top_format == "a@b.co"
+    assert valid.one_uri == "user@example.com"
+    assert valid.not_email == "plain-text"
+
+    with pytest.raises(e.StringFormatViolation):
+        V2FormatSubschemaModel(
+            all_email="not-an-email",
+            any_contact="https://example.com/resource",
+            any_top_format="a@b.co",
+            one_uri="user@example.com",
+            not_email="plain-text",
+        )
+
+    with pytest.raises(e.SubSchemaFailureViolation):
+        V2FormatSubschemaModel(
+            all_email="user@example.com",
+            any_contact="not email or uri",
+            any_top_format="a@b.co",
+            one_uri="user@example.com",
+            not_email="plain-text",
+        )
+
+    with pytest.raises(e.StringFormatViolation):
+        V2FormatSubschemaModel(
+            all_email="user@example.com",
+            any_contact="user@example.com",
+            any_top_format="bad-em",
+            one_uri="user@example.com",
+            not_email="plain-text",
+        )
+
+    with pytest.raises(e.SubSchemaFailureViolation):
+        V2FormatSubschemaModel(
+            all_email="user@example.com",
+            any_contact="user@example.com",
+            any_top_format="a@b.co",
+            one_uri="https://short.io",
+            not_email="plain-text",
+        )
+
+    with pytest.raises(e.SubSchemaFailureViolation):
+        V2FormatSubschemaModel(
+            all_email="user@example.com",
+            any_contact="user@example.com",
+            any_top_format="a@b.co",
+            one_uri="user@example.com",
+            not_email="user@example.com",
+        )
+
+
+@pytest.mark.v2
+@pytest.mark.descriptor
+@pytest.mark.uritemplate
+def test_v2_uri_template_descriptor_and_subschemas():
+    TplDescSchema = make_dataclass(
+        "TplDescSchema",
+        [
+            (
+                "template",
+                bases.StringDescriptor,
+                bases.StringDescriptor(metadata={"format": "uri-template"}),
+            )
+        ],
+    )
+
+    assert (
+        TplDescSchema(template="https://example.com/users/{id}{?expand*}").template
+        == "https://example.com/users/{id}{?expand*}"
+    )
+    with pytest.raises(e.StringFormatViolation):
+        TplDescSchema(template="https://example.com/{bad var}")
+    with pytest.raises(e.StringFormatViolation):
+        TplDescSchema(template=b"https://example.com/{id}")
+
+    schema = {
+        "title": "v2-uri-template-subschema-model",
+        "type": "object",
+        "properties": {
+            "all_tpl": {
+                "type": "string",
+                "format": "uri-template",
+                "allOf": [{"minLength": 5}],
+            },
+            "any_tpl": {
+                "anyOf": [
+                    {"type": "string", "format": "uri-template"},
+                    {"type": "null"},
+                ]
+            },
+            "one_tpl": {
+                "type": "string",
+                "oneOf": [
+                    {"format": "uri-template", "minLength": 25},
+                    {"format": "ipv4"},
+                ],
+            },
+            "not_tpl": {
+                "type": "string",
+                "not": {"format": "uri-template"},
+            },
+        },
+        "required": ["all_tpl", "any_tpl", "one_tpl", "not_tpl"],
+    }
+
+    SchemaModelFactoryV2(schemas=[schema])
+    from schemamodels.dynamic import V2UriTemplateSubschemaModel
+
+    model = V2UriTemplateSubschemaModel(
+        all_tpl="https://example.com/{id}",
+        any_tpl=None,
+        one_tpl="127.0.0.1",
+        not_tpl="invalid template with spaces",
+    )
+    assert model.all_tpl == "https://example.com/{id}"
+    assert model.any_tpl is None
+    assert model.one_tpl == "127.0.0.1"
+    assert model.not_tpl == "invalid template with spaces"
+
+    assert (
+        V2UriTemplateSubschemaModel(
+            all_tpl="https://example.com/{id}",
+            any_tpl="http://example.com/~{username}/",
+            one_tpl="https://api.example.com/v1/items/{id}",
+            not_tpl="{unclosed",
+        ).any_tpl
+        == "http://example.com/~{username}/"
+    )
+
+    with pytest.raises(e.StringFormatViolation):
+        V2UriTemplateSubschemaModel(
+            all_tpl="https://example.com/{bad:0}",
+            any_tpl=None,
+            one_tpl="127.0.0.1",
+            not_tpl="{unclosed",
+        )
+
+    with pytest.raises(e.SubSchemaFailureViolation):
+        V2UriTemplateSubschemaModel(
+            all_tpl="https://example.com/{id}",
+            any_tpl="https://example.com/bad path",
+            one_tpl="127.0.0.1",
+            not_tpl="{unclosed",
+        )
+
+    with pytest.raises(e.SubSchemaFailureViolation):
+        V2UriTemplateSubschemaModel(
+            all_tpl="https://example.com/{id}",
+            any_tpl=None,
+            one_tpl="short/{var}",
+            not_tpl="{unclosed",
+        )
+
+    with pytest.raises(e.SubSchemaFailureViolation):
+        V2UriTemplateSubschemaModel(
+            all_tpl="https://example.com/{id}",
+            any_tpl=None,
+            one_tpl="127.0.0.1",
+            not_tpl="https://example.com/valid/{id}",
+        )

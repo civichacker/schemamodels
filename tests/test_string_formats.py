@@ -3,6 +3,7 @@
 
 import importlib
 import json
+import time
 
 import pytest
 
@@ -497,3 +498,374 @@ def test_string_duration_format_support(Factory):
     for invalid in invalid_durations:
         with pytest.raises(exceptions.StringFormatViolation):
             DurationFormat(time_duration=invalid)
+
+
+@pytest.mark.string
+@pytest.mark.format
+@pytest.mark.uritemplate
+def test_string_uri_template_level1_format_support(Factory):
+    schemadoc = """
+    {
+        "title": "uri-template-level1-format",
+        "description": "RFC 6570 Level 1 URI Template format validation",
+        "type": "object",
+        "properties": {
+            "endpoint_template": {
+                "type": "string",
+                "format": "uri-template"
+            }
+        }
+    }
+    """
+    stringformat = json.loads(schemadoc)
+    sm = Factory()
+    sm.register(stringformat)
+
+    from schemamodels.dynamic import UriTemplateLevel1Format
+
+    valid_level1_templates = [
+        # RFC 6570 Section 1.2 Level 1 examples
+        "{var}",
+        "{hello}",
+        # URL templates with URL literals
+        "http://example.com/~{username}/",
+        "https://api.example.com/v1/users/{user_id}/profile",
+        "https://example.com/items/{item.id}/detail",
+        "https://example.com/items/{var%20name}",
+        # Literal-only and empty templates
+        "https://example.com/static/resource",
+        "",
+        # Internationalized and pct-encoded literals
+        "https://example.com/résumé/{var}",
+        "http://例え.テスト/{var}",
+        "https://example.com/a%20b/{var}",
+    ]
+
+    for valid in valid_level1_templates:
+        inst = UriTemplateLevel1Format(endpoint_template=valid)
+        assert inst.endpoint_template == valid
+
+    invalid_level1_templates = [
+        "{var",
+        "var}",
+        "{}",
+        "{{var}}",
+        "http://example.com/{a{b}}",
+        "http://example.com/invalid path/{var}",
+        "http://example.com/\n/{var}",
+        "http://example.com/\t/{var}",
+        "http://example.com/<tag>",
+        'http://example.com/"quoted"',
+        "http://example.com/'single'",
+        "http://example.com/back\\slash",
+        "http://example.com/caret^char",
+        "http://example.com/tick`char",
+        "http://example.com/pipe|char",
+        "50%",
+        "%2",
+        "%ZZ",
+        "{var-name}",
+        "{var.}",
+        "{var..name}",
+        "{.var.}",
+        "{var name}",
+        "{var%2}",
+    ]
+
+    for invalid in invalid_level1_templates:
+        with pytest.raises(exceptions.StringFormatViolation):
+            UriTemplateLevel1Format(endpoint_template=invalid)
+
+
+@pytest.mark.string
+@pytest.mark.format
+@pytest.mark.uritemplate
+def test_string_uri_template_level2_format_support(Factory):
+    schemadoc = """
+    {
+        "title": "uri-template-level2-format",
+        "description": "RFC 6570 Level 2 URI Template format validation",
+        "type": "object",
+        "properties": {
+            "endpoint_template": {
+                "type": "string",
+                "format": "uri-template"
+            }
+        }
+    }
+    """
+    stringformat = json.loads(schemadoc)
+    sm = Factory()
+    sm.register(stringformat)
+
+    from schemamodels.dynamic import UriTemplateLevel2Format
+
+    valid_level2_templates = [
+        # RFC 6570 Section 1.2 Level 2 examples
+        "{+var}",
+        "{+hello}",
+        "{+path}/here",
+        "here?ref={+path}",
+        "X{#var}",
+        "X{#hello}",
+        # URL templates with URL literals
+        "https://example.com/files/{+path}",
+        "https://example.com/search?ref={+path}&v=1",
+        "https://example.com/docs/{section}{#anchor}",
+    ]
+
+    for valid in valid_level2_templates:
+        inst = UriTemplateLevel2Format(endpoint_template=valid)
+        assert inst.endpoint_template == valid
+
+    invalid_level2_templates = [
+        "{+}",
+        "{#}",
+        "{+var-name}",
+        "{#var.}",
+    ]
+
+    for invalid in invalid_level2_templates:
+        with pytest.raises(exceptions.StringFormatViolation):
+            UriTemplateLevel2Format(endpoint_template=invalid)
+
+
+@pytest.mark.string
+@pytest.mark.format
+@pytest.mark.uritemplate
+def test_string_uri_template_level3_format_support(Factory):
+    schemadoc = """
+    {
+        "title": "uri-template-level3-format",
+        "description": "RFC 6570 Level 3 URI Template format validation",
+        "type": "object",
+        "properties": {
+            "endpoint_template": {
+                "type": "string",
+                "format": "uri-template"
+            }
+        }
+    }
+    """
+    stringformat = json.loads(schemadoc)
+    sm = Factory()
+    sm.register(stringformat)
+
+    from schemamodels.dynamic import UriTemplateLevel3Format
+
+    valid_level3_templates = [
+        # RFC 6570 Section 1.2 Level 3 examples
+        "map?{x,y}",
+        "{x,hello,y}",
+        "{+x,hello,y}",
+        "{+path,x}/here",
+        "{#x,hello,y}",
+        "{#path,x}/here",
+        "X{.var}",
+        "X{.x,y}",
+        "{/var}",
+        "{/var,x}/here",
+        "{;x,y}",
+        "{;x,y,empty}",
+        "{?x,y}",
+        "{?x,y,empty}",
+        "?fixed=yes{&x}",
+        "{&x,y,empty}",
+        # URL templates with URL literals
+        "http://example.com/search{?q,lang}",
+        "http://www.example.com/foo{?query,number}",
+        "https://api.example.com/v1{/resource,id}{;fields,sort}",
+        "https://example.com/assets{/path}/index{.ext}",
+        "https://example.com/items?fixed=yes{&page,limit}",
+    ]
+
+    for valid in valid_level3_templates:
+        inst = UriTemplateLevel3Format(endpoint_template=valid)
+        assert inst.endpoint_template == valid
+
+    invalid_level3_templates = [
+        "{x,}",
+        "{,x}",
+        "{x,,y}",
+        "{?x,}",
+        "{/a, ,b}",
+        "{.}",
+        "{/}",
+        "{;}",
+        "{?}",
+        "{&}",
+        "{=var}",
+        "{,var}",
+        "{!var}",
+        "{@var}",
+        "{|var}",
+        "{$var}",
+        "{(var)}",
+    ]
+
+    for invalid in invalid_level3_templates:
+        with pytest.raises(exceptions.StringFormatViolation):
+            UriTemplateLevel3Format(endpoint_template=invalid)
+
+
+@pytest.mark.string
+@pytest.mark.format
+@pytest.mark.uritemplate
+def test_string_uri_template_level4_format_support(Factory):
+    schemadoc = """
+    {
+        "title": "uri-template-level4-format",
+        "description": "RFC 6570 Level 4 URI Template format validation",
+        "type": "object",
+        "properties": {
+            "endpoint_template": {
+                "type": "string",
+                "format": "uri-template"
+            }
+        }
+    }
+    """
+    stringformat = json.loads(schemadoc)
+    sm = Factory()
+    sm.register(stringformat)
+
+    from schemamodels.dynamic import UriTemplateLevel4Format
+
+    valid_level4_templates = [
+        # RFC 6570 Section 1.2 Level 4 prefix examples
+        "{var:3}",
+        "{var:30}",
+        "{+path:6}/here",
+        "{#path:6}/here",
+        "X{.var:3}",
+        "{/var:1,var}",
+        "{;hello:5}",
+        "{?var:3}",
+        "{&var:3}",
+        # RFC 6570 Section 1.2 Level 4 explode examples
+        "{list*}",
+        "{keys*}",
+        "{+list*}",
+        "{+keys*}",
+        "{#list*}",
+        "{#keys*}",
+        "X{.list*}",
+        "X{.keys*}",
+        "{/list*}",
+        "{/list*,path:4}",
+        "{/keys*}",
+        "{;list*}",
+        "{;keys*}",
+        "{?list*}",
+        "{?keys*}",
+        "{&list*}",
+        "{&keys*}",
+        # URL templates with URL literals
+        "http://example.com/dictionary/{term:1}/{term}",
+        "https://example.com/mapper{?address*}",
+        "https://example.com/find{?year*}",
+        "https://www{.dom*}/path/{+subpath:32}",
+    ]
+
+    for valid in valid_level4_templates:
+        inst = UriTemplateLevel4Format(endpoint_template=valid)
+        assert inst.endpoint_template == valid
+
+    invalid_level4_templates = [
+        "{var:}",
+        "{var:0}",
+        "{var:01}",
+        "{var:10000}",
+        "{var:abc}",
+        "{var:-1}",
+        "{var:3*}",
+        "{var*:3}",
+        "{var**}",
+        "{:3}",
+        "{*}",
+    ]
+
+    for invalid in invalid_level4_templates:
+        with pytest.raises(exceptions.StringFormatViolation):
+            UriTemplateLevel4Format(endpoint_template=invalid)
+
+
+@pytest.mark.string
+@pytest.mark.format
+@pytest.mark.uritemplate
+def test_string_uri_template_redos_resilience_and_unicode_boundaries(Factory):
+    schemadoc = """
+    {
+        "title": "uri-template-redos-and-unicode",
+        "description": "RFC 6570 URI Template linear-time resilience and Unicode boundary checks",
+        "type": "object",
+        "properties": {
+            "endpoint_template": {
+                "type": "string",
+                "format": "uri-template"
+            }
+        }
+    }
+    """
+    stringformat = json.loads(schemadoc)
+    sm = Factory()
+    sm.register(stringformat)
+
+    from schemamodels.dynamic import UriTemplateRedosAndUnicode
+
+    large_valid_expression = "{" + ",".join(f"v{i}:10" for i in range(5_000)) + "}"
+    large_valid_pct_literals = "https://example.com/" + ("%20" * 20_000)
+
+    adversarial_invalid_inputs = [
+        "{" + "a." * 25_000,
+        "{" + "a," * 25_000,
+        ("%20" * 25_000) + "%",
+        ("a" * 50_000) + " ",
+    ]
+
+    start = time.perf_counter()
+    assert (
+        UriTemplateRedosAndUnicode(
+            endpoint_template=large_valid_expression
+        ).endpoint_template
+        == large_valid_expression
+    )
+    assert (
+        UriTemplateRedosAndUnicode(
+            endpoint_template=large_valid_pct_literals
+        ).endpoint_template
+        == large_valid_pct_literals
+    )
+    for payload in adversarial_invalid_inputs:
+        with pytest.raises(exceptions.StringFormatViolation):
+            UriTemplateRedosAndUnicode(endpoint_template=payload)
+    elapsed = time.perf_counter() - start
+    assert elapsed < 1.0
+
+    valid_unicode_boundaries = [
+        "\u00a0",
+        "\ud7ff",
+        "\ue000",
+        "\ufdcf",
+        "\ufdf0",
+        "\uffef",
+        "\U000e1000",
+        "\U0010fffd",
+    ]
+    for ch in valid_unicode_boundaries:
+        tpl = f"https://example.com/{ch}/{{var}}"
+        assert (
+            UriTemplateRedosAndUnicode(endpoint_template=tpl).endpoint_template == tpl
+        )
+
+    invalid_unicode_boundaries = [
+        "\u009f",
+        "\ufdd0",
+        "\ufffe",
+        "\U0001fffe",
+        "\U000e0001",
+    ]
+    for ch in invalid_unicode_boundaries:
+        tpl = f"https://example.com/{ch}/{{var}}"
+        with pytest.raises(exceptions.StringFormatViolation):
+            UriTemplateRedosAndUnicode(endpoint_template=tpl)

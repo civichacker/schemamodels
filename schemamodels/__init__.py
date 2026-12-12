@@ -206,7 +206,12 @@ def process_functors(nodes):
                 ans_list = v(node["value"])
                 t.append({k: reduce(xor, [all(m.values()) for m in ans_list])})
             elif k == "not":
-                ans_list = [fun(node["value"]) for fun in v.values()]
+                ans_list = []
+                for fun in v.values():
+                    try:
+                        ans_list.append(fun(node["value"]))
+                    except exceptions.StringFormatViolation:
+                        ans_list.append(False)
                 t.append({k: not_(all(ans_list))})
             else:
                 ans_list = v(node["value"])
@@ -215,7 +220,16 @@ def process_functors(nodes):
 
 
 def functor_eval(functors: Callable, value):
-    return [{f: func[f](value) for f in func} for func in functors]
+    results = []
+    for func in functors:
+        row = {}
+        for f in func:
+            try:
+                row[f] = func[f](value)
+            except exceptions.StringFormatViolation:
+                row[f] = False
+        results.append(row)
+    return results
 
 
 class SchemaModelFactory:
@@ -453,7 +467,13 @@ class SchemaModelFactoryV2(SchemaModelFactory):
 
     @classmethod
     def dynamic_descriptor(cls, passed_in_types: list) -> type:  # noqa: C901
-        T = TypeVar("T", *passed_in_types)
+        unique_types = tuple(dict.fromkeys(t for t in passed_in_types if t is not None))
+        if len(unique_types) >= 2:
+            T = TypeVar("T", *unique_types)
+        elif len(unique_types) == 1:
+            T = TypeVar("T", bound=unique_types[0])
+        else:
+            T = TypeVar("T")
 
         class DynamicDescriptor(bases.SpecialKeywordDescriptor[T]):
             def __init__(self, *, default=None, metadata=None) -> None:
@@ -470,7 +490,7 @@ class SchemaModelFactoryV2(SchemaModelFactory):
                         raise e.RequiredPropertyViolation(
                             f"{self._name} is a required property"
                         )
-                    types_to_check = getattr(T, "__constraints__", ())
+                    types_to_check = unique_types
                     if types_to_check:
                         if isinstance(value, bool) and bool not in types_to_check:
                             raise e.ValueTypeViolation("failed field constraints")
@@ -483,6 +503,11 @@ class SchemaModelFactoryV2(SchemaModelFactory):
                         bases.SpecialKeywordDescriptor.process_child_descriptors(
                             self._name, c, value
                         )
+
+                    if "format" in self._metadata and isinstance(value, (str, bytes)):
+                        bases.StringDescriptor.COMPARISONS["format"]["comparator"](
+                            self._metadata["format"]
+                        )(value)
 
                     with self.dynamic_child_descriptors(obj, value):
                         super().__set__(obj, value)
@@ -533,12 +558,21 @@ class SchemaModelFactoryV2(SchemaModelFactory):
                 inner_types = []
                 if not v.get("type", None):
                     inner_types = [
-                        DEFAULT_FACTORIES.get(subschema.get("type"))
+                        (
+                            type(None)
+                            if subschema.get("type") == "null"
+                            else DEFAULT_FACTORIES.get(subschema.get("type"))
+                        )
                         for subschema in subschemas
                         if subschema.get("type", None)
                     ]
                 else:
-                    inner_types.append(DEFAULT_FACTORIES.get(v.get("type")))
+                    t_name = v.get("type")
+                    inner_types.append(
+                        type(None)
+                        if t_name == "null"
+                        else DEFAULT_FACTORIES.get(t_name)
+                    )
                 ttype = self.dynamic_descriptor(inner_types)
                 for guard in (
                     "anyOf",
@@ -550,6 +584,7 @@ class SchemaModelFactoryV2(SchemaModelFactory):
                     "exclusiveMinimum",
                     "exclusiveMaximum",
                     "multipleOf",
+                    "format",
                     "not",
                     "allOf",
                     "oneOf",
@@ -584,6 +619,7 @@ class SchemaModelFactoryV2(SchemaModelFactory):
                     "exclusiveMinimum",
                     "exclusiveMaximum",
                     "multipleOf",
+                    "format",
                     "not",
                     "anyOf",
                     "oneOf",
@@ -618,6 +654,7 @@ class SchemaModelFactoryV2(SchemaModelFactory):
                     "exclusiveMinimum",
                     "exclusiveMaximum",
                     "multipleOf",
+                    "format",
                     "not",
                     "anyOf",
                     "allOf",
@@ -646,6 +683,7 @@ class SchemaModelFactoryV2(SchemaModelFactory):
                     "exclusiveMinimum",
                     "exclusiveMaximum",
                     "multipleOf",
+                    "format",
                     "anyOf",
                     "allOf",
                     "oneOf",
