@@ -37,6 +37,40 @@ UUID_PATTERN = re.compile(
 DURATION_PATTERN = re.compile(
     r"^P([0-9]+W|T([0-9]+H([0-9]+M([0-9]+S)?)?|[0-9]+M([0-9]+S)?|[0-9]+S)|([0-9]+D|[0-9]+M([0-9]+D)?|[0-9]+Y([0-9]+M([0-9]+D)?)?)(T([0-9]+H([0-9]+M([0-9]+S)?)?|[0-9]+M([0-9]+S)?|[0-9]+S))?)$"
 )
+# https://www.rfc-editor.org/info/rfc6570/#section-2
+_URI_TEMPLATE_VARCHAR = r"(?:[A-Za-z0-9_]|%[0-9A-Fa-f]{2})"
+_URI_TEMPLATE_VARNAME = rf"{_URI_TEMPLATE_VARCHAR}+(?:\.{_URI_TEMPLATE_VARCHAR}+)*"
+_URI_TEMPLATE_VARSPEC = rf"{_URI_TEMPLATE_VARNAME}(?::[1-9][0-9]{{0,3}}|\*)?"
+URI_TEMPLATE_EXPRESSION_PATTERN = re.compile(
+    rf"\{{[+#./;?&]?{_URI_TEMPLATE_VARSPEC}(?:,{_URI_TEMPLATE_VARSPEC})*\}}"
+)
+URI_TEMPLATE_LITERALS_PATTERN = re.compile(
+    r"(?:[\x21\x23-\x24\x26\x28-\x3b\x3d\x3f-\x5b\x5d\x5f\x61-\x7a\x7e"
+    r"\u00a0-\ud7ff\ue000-\uf8ff\uf900-\ufdcf\ufdf0-\uffef"
+    r"\U00010000-\U0001fffd\U00020000-\U0002fffd\U00030000-\U0003fffd"
+    r"\U00040000-\U0004fffd\U00050000-\U0005fffd\U00060000-\U0006fffd"
+    r"\U00070000-\U0007fffd\U00080000-\U0008fffd\U00090000-\U0009fffd"
+    r"\U000a0000-\U000afffd\U000b0000-\U000bfffd\U000c0000-\U000cfffd"
+    r"\U000d0000-\U000dfffd\U000e1000-\U000efffd\U000f0000-\U000ffffd"
+    r"\U00100000-\U0010fffd]|%[0-9A-Fa-f]{2})+"
+)
+
+
+def is_valid_uri_template(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    pos = 0
+    length = len(value)
+    while pos < length:
+        if value[pos] == "{":
+            match = URI_TEMPLATE_EXPRESSION_PATTERN.match(value, pos)
+        else:
+            match = URI_TEMPLATE_LITERALS_PATTERN.match(value, pos)
+        if match is None:
+            return False
+        pos = match.end()
+    return True
+
 
 DEFAULT_FACTORIES = {
     "string": str,
@@ -80,7 +114,7 @@ COMPARISONS = {
     "exclusiveMinimum": lambda d: partial(lt, d),
     "exclusiveMaximum": lambda d: partial(gt, d),
     "enum": lambda d: partial(contains, d),
-    "format": lambda d: partial(lambda bound, v: STRING_FORMATS[bound](v), d),
+    "format": lambda d: partial(validate_string_format, d),
     "maxLength": lambda d: partial(lambda bound, v: len(v) <= bound, d),
     "minLength": lambda d: partial(lambda bound, v: len(v) >= bound, d),
     "multipleOf": lambda d: partial(lambda d, n: mod(n, d) == 0, d),
@@ -232,4 +266,17 @@ STRING_FORMATS = {
         isinstance(e, str) and DURATION_PATTERN.match(e),
         exceptions.StringFormatViolation,
     ),
+    "uri-template": lambda e: raise_on_none(
+        is_valid_uri_template(e),
+        exceptions.StringFormatViolation,
+    ),
 }
+
+
+def validate_string_format(bound: str, value: object) -> bool:
+    if not isinstance(value, str):
+        raise exceptions.StringFormatViolation()
+    validator = STRING_FORMATS.get(bound)
+    if validator is None:
+        return True
+    return validator(value)
