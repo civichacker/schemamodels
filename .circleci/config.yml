@@ -23,7 +23,7 @@ jobs:
       version:
         type: string
     docker:
-      - image: pypy:<< parameters.version >>-slim-trixie
+      - image: civichacker/python:pypy-<< parameters.version >>-uv-slim-trixie
     steps:
       - checkout
       - python/install-packages:
