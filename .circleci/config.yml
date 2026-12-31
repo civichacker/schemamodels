@@ -18,6 +18,20 @@ jobs:
       - run:
           command: uv run pytest
           name: Python << parameters.version >> tests
+  pypy:
+    parameters:
+      version:
+        type: string
+    docker:
+      - image: civichacker/python:pypy-<< parameters.version >>-uv-slim-trixie
+    steps:
+      - checkout
+      - python/install-packages:
+          pkg-manager: uv
+      - run:
+          command: uv run pytest
+          name: PyPy << parameters.version >> tests
+
   code coverage over 90:
     executor: python/default
     docker:
@@ -65,6 +79,10 @@ workflows:
           matrix:
             parameters:
               version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+      - pypy:
+          matrix:
+            parameters:
+              version: ["3.11", "3.12"]
   linting:
     jobs:
       - lint

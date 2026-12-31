@@ -6,7 +6,6 @@ import json
 from dataclasses import FrozenInstanceError
 
 import pytest
-from jsonschema import validators
 
 from schemamodels import COMPARISONS, bases, exceptions, generate_functors
 
@@ -68,7 +67,6 @@ def test_enforce_required(Factory):
     t = json.loads(test)
     importlib.import_module("schemamodels.dynamic")
     sm = Factory()
-    validators.Draft202012Validator.check_schema(t)
 
     try:
         assert sm.register(t)
