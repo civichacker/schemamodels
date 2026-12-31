@@ -23,7 +23,6 @@ classifiers = [
 dev = [
     "pytest>=9.0.0,<9.1.0",
     "ipython>=8.10.0,<9",
-    "jsonschema>=4.17.3,<5",
     "vulture>=2.6,<3",
     "flake8>=6.0.0,<7 ; python_full_version >= '3.11'",
     "pytest-cov>=4.0.0,<5",
